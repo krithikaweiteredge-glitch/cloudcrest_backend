@@ -7,3 +7,4 @@ export * from "./schema/utility.js";
 export * from "./schema/serviceRequests.js";
 export * from "./schema/mca.js";
 
+export * from "./schema/trademarks.js";

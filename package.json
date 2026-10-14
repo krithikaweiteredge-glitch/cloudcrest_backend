@@ -35,6 +35,7 @@
     "db:add-doc-labels": "tsx src/scripts/add-document-labels.ts",
     "test:doc-checklist": "tsx src/scripts/test-document-checklist.ts",
     "db:cleanup-checklist-test": "tsx src/scripts/cleanup-checklist-test-data.ts",
+    "tm:load": "tsx src/scripts/tm-journal/tm-load.ts",
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {

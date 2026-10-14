@@ -19,7 +19,7 @@ type CompanyMatch = {
 };
 
 /** Collapse a name to a comparable key (lowercase, alphanumerics only). */
-const normalizeName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+export const normalizeName = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 // Legal-suffix tokens stripped from the END of a normalized (alnum-only) name,
 // longest first. Short/ambiguous tokens (co, inc, corp) are excluded so brand
@@ -39,7 +39,7 @@ const SUFFIX_TOKENS = [
  * source form "Acme Tech PRIVATELIMITED" all reduce to "acmetech". This MUST
  * mirror `core_key()` in scripts/mca-import/project_lean.py, which built the index.
  */
-function coreKey(name: string): string {
+export function coreKey(name: string): string {
   let s = normalizeName(name);
   let changed = true;
   while (changed && s.length >= 3) {
@@ -101,7 +101,7 @@ const LEGAL_WORDS = new Set([
  * rank last, so they fill the tail of the list rather than crowding out the
  * whole-name matches above them.
  */
-function distinctiveStem(name: string): string {
+export function distinctiveStem(name: string): string {
   const words = name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   if (words.length < 2) return words.join("");
 
