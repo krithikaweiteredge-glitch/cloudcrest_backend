@@ -1,4 +1,4 @@
-import { pgTable, bigserial, varchar, text, integer, smallint, date, timestamp, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, bigserial, varchar, text, integer, smallint, boolean, date, timestamp, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { type InferSelectModel, type InferInsertModel } from "drizzle-orm";
 
 /**
@@ -58,6 +58,30 @@ export const trademarks = pgTable(
     markStemIdx: index("trademarks_mark_stem_idx").on(t.markStem),
     markPhoneticIdx: index("trademarks_mark_phonetic_idx").on(t.markPhonetic),
     classIdx: index("trademarks_class_idx").on(t.classNo),
+  }),
+);
+
+/**
+ * AUDIT LOG of trade mark searches, kept so a result can be defended later: what was asked, for
+ * which classes, how fresh the data was, and what was said. No user identity or address is stored.
+ */
+export const trademarkSearchLog = pgTable(
+  "trademark_search_log",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    query: text("query").notNull(),
+    // The classes asked about, own class first ("5,35,42,44"); empty when none was chosen.
+    classes: varchar("classes", { length: 40 }),
+    risk: varchar("risk", { length: 6 }).notNull(),
+    matchCount: integer("match_count").notNull(),
+    // Whether the registered-marks source (TradeMarx) contributed to this answer.
+    registeredMarksChecked: boolean("registered_marks_checked").notNull().default(false),
+    // The newest journal issue the stored data covered at the time.
+    journalDataAsOf: date("journal_data_as_of"),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (t) => ({
+    createdIdx: index("trademark_search_log_created_idx").on(t.createdAt),
   }),
 );
 

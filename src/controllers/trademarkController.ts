@@ -1,6 +1,7 @@
 import { Request, Response } from "express";
 import { sql } from "drizzle-orm";
 import { db } from "../config/db.js";
+import { trademarkSearchLog } from "../models/schema.js";
 import { editDistance, keysForName, markNorm, phoneticKey, SKIP_WORDS, type QueryKeys } from "../utils/trademarkMatch.js";
 import { searchTrademarx, trademarxEnabled, trademarxRemaining, type TmxRow } from "../utils/trademarx.js";
 
@@ -26,6 +27,8 @@ const KINDS: MatchKind[] = [
 ];
 const RANK = Object.fromEntries(KINDS.map((k, i) => [k, i])) as Record<MatchKind, number>;
 
+type ClassMatch = "same" | "adjacent" | "other" | null;
+
 /** One conflicting mark as returned to the client, whichever source it came from. */
 type TmMatch = {
   applicationNo: string;
@@ -41,23 +44,37 @@ type TmMatch = {
   journalDate: string | null;
   image: string | null;
   match: MatchKind;
-  sameClass: boolean | null;
+  /** Against the business classes asked about: same = the primary one, adjacent = a related one. */
+  classMatch: ClassMatch;
   risk: "red" | "amber";
 };
+
+/** Where a mark's class sits against the classes asked about (the first is the business's own). */
+function classMatchOf(markClass: number | null, classes: number[]): ClassMatch {
+  if (!classes.length) return null;
+  if (markClass === classes[0]) return "same";
+  return markClass !== null && classes.includes(markClass) ? "adjacent" : "other";
+}
+
+// Registered marks whose protection has lapsed but can still be restored or renewed.
+const GRACE_STATUS = /expired|renewal|restor|grace/i;
 
 /**
  * Red means a conflict a person should treat as blocking; amber means look at it.
  *
  * Rule 8A bites on the same word in the SAME class, so a same-brand mark is red only when its
- * class is known to match the one asked about. With no class given we cannot say that, so only
- * the identical full name stays red; a same-brand hit in another or unknown class is amber.
+ * class is the business's own. A match in an adjacent or unrelated class is amber, as is a
+ * lapsed-but-restorable mark. With no class given we cannot say which class is meant, so only
+ * the identical full name stays red; a same-brand hit is amber.
  */
-function riskOf(kind: MatchKind, sameClass: boolean | null): "red" | "amber" {
-  if (kind === "exact") return sameClass === false ? "amber" : "red";
-  if (kind === "same-brand") return sameClass === true ? "red" : "amber";
+function riskOf(kind: MatchKind, classMatch: ClassMatch, status?: string | null): "red" | "amber" {
+  if (status && GRACE_STATUS.test(status)) return "amber";
+  if (kind === "exact") return classMatch === "adjacent" || classMatch === "other" ? "amber" : "red";
+  if (kind === "same-brand") return classMatch === "same" ? "red" : "amber";
   return "amber";
 }
 
+const CLASS_ORDER = { same: 0, adjacent: 1, other: 2 } as const;
 const MAX_RESULTS = 25;
 // Pull more than we show: sound-alikes are filtered in code afterwards.
 const CANDIDATES = 200;
@@ -87,7 +104,7 @@ const TRADEMARX_NOTE =
  * class. The check tests the whole name, its distinctive head, its sound, and each
  * distinctive word on its own ("Tech Mahindra" is also tried as "mahindra").
  */
-export async function findTrademarkMatches(name: string, classNo?: number): Promise<TmMatch[]> {
+export async function findTrademarkMatches(name: string, classes: number[] = []): Promise<TmMatch[]> {
   const k = keysForName(name);
   if (!k.core) return [];
 
@@ -136,7 +153,7 @@ export async function findTrademarkMatches(name: string, classNo?: number): Prom
         FROM trademarks
        WHERE mark_norm IS NOT NULL AND (${anyTier})
     ) m
-    ORDER BY rank, ${classNo ? sql`(class_no = ${classNo}) DESC,` : sql``} length(mark_text), application_no
+    ORDER BY rank, ${classes.length ? sql`CASE WHEN class_no = ${classes[0]} THEN 0 WHEN class_no IN (${sql.join(classes.map((c) => sql`${c}`), sql`, `)}) THEN 1 ELSE 2 END,` : sql``} length(mark_text), application_no
     LIMIT ${CANDIDATES}
   `);
 
@@ -152,7 +169,7 @@ export async function findTrademarkMatches(name: string, classNo?: number): Prom
     .slice(0, MAX_RESULTS)
     .map((r: any): TmMatch => {
     const kind = KINDS[Number(r.rank)];
-    const sameClass = classNo ? Number(r.class_no) === classNo : null;
+    const classMatch = classMatchOf(r.class_no === null ? null : Number(r.class_no), classes);
     return {
       applicationNo: r.application_no as string,
       mark: r.mark_text as string,
@@ -167,9 +184,9 @@ export async function findTrademarkMatches(name: string, classNo?: number): Prom
       journalDate: r.journal_date ? new Date(r.journal_date).toISOString().slice(0, 10) : null,
       image: r.image_file as string | null,
       match: kind,
-      sameClass,
+      classMatch,
       // A caution for a person to look at, never a verdict (see riskOf).
-      risk: riskOf(kind, sameClass),
+      risk: riskOf(kind, classMatch, "Advertised"),
     };
     });
 }
@@ -213,21 +230,28 @@ function classifyMark(markName: string, k: QueryKeys): MatchKind | null {
  * current status, which the journal data lacks. Costs up to three of the key's 200 daily requests
  * (cached 24h), so it is only used for the final check, never for as-you-type suggestions.
  */
-async function findTradeMarxMatches(name: string, classNo?: number) {
+async function findTradeMarxMatches(name: string, classes: number[] = []) {
   const k = keysForName(name);
   const phrase = brandPhrase(name);
   // Three ways to find the same mark, cheapest first in value: the whole brand ("tech mahindra"),
   // the brand without generic words ("cane delight" for "Cane Delight Foods"), and its first
   // distinctive word alone ("mahindra" finds the shorter mark a phrase search would not return).
   const distinctive = phrase.split(" ").filter((w) => w && !SKIP_WORDS.has(w));
-  const queries = [...new Set([phrase, distinctive.join(" "), distinctive[0] ?? ""].filter((q) => q.length >= 2))];
+  const words = [...new Set([phrase, distinctive.join(" "), distinctive[0] ?? ""].filter((q) => q.length >= 2))];
+  // Marks in the business's own class matter most and a phrase search is capped at 20 rows, so
+  // with a class known the brand is asked for inside that class first, then across all classes.
+  const primary = classes[0];
+  const jobs: { q: string; classNo?: number }[] = [
+    ...(primary ? [{ q: words[0], classNo: primary }] : []),
+    ...words.map((q) => ({ q })),
+  ].slice(0, 3);
 
   let answered = false;
   let cached = true;
   const seen = new Map<string, TmMatch>();
   function toMatch(row: TmxRow, kind: MatchKind): TmMatch {
     const rowClass = Number(row.tmClass) || null;
-    const sameClass = classNo ? rowClass === classNo : null;
+    const classMatch = classMatchOf(rowClass, classes);
     return {
       applicationNo: row.applicationNo,
       mark: row.name as string,
@@ -242,12 +266,12 @@ async function findTradeMarxMatches(name: string, classNo?: number) {
       journalDate: null as string | null,
       image: row.imgUrl,
       match: kind,
-      sameClass,
-      risk: riskOf(kind, sameClass),
+      classMatch,
+      risk: riskOf(kind, classMatch, row.trademarkStatus),
     };
   }
 
-  for (const q of queries) {
+  for (const { q, classNo } of jobs) {
     const result = await searchTrademarx(q, classNo);
     if (!result) continue;
     answered = true;
@@ -265,13 +289,19 @@ async function findTradeMarxMatches(name: string, classNo?: number) {
 export async function searchTrademarks(req: Request, res: Response) {
   const q = String(req.query.q ?? "").trim();
   if (q.length < 2) return res.status(400).json({ error: "Enter at least 2 characters." });
-  const classNo = Number(req.query.class) || undefined;
-  if (classNo !== undefined && (classNo < 1 || classNo > 45)) {
-    return res.status(400).json({ error: "class must be between 1 and 45." });
+  // `classes` is the business's Nice classes, its own first then the related ones ("5,35,42,44").
+  // A single `class` still works. Anything outside 1-45 is rejected rather than ignored.
+  const rawClasses = String(req.query.classes ?? req.query.class ?? "")
+    .split(",")
+    .map((c) => c.trim())
+    .filter(Boolean);
+  const classes = [...new Set(rawClasses.map(Number))];
+  if (classes.some((c) => !Number.isInteger(c) || c < 1 || c > 45) || classes.length > 8) {
+    return res.status(400).json({ error: "classes must be up to 8 numbers between 1 and 45." });
   }
 
   try {
-    const journalMatches = await findTrademarkMatches(q, classNo);
+    const journalMatches = await findTrademarkMatches(q, classes);
     let matches: TmMatch[] = journalMatches;
 
     // The final check also asks TradeMarx (registered marks and their status). Left off for
@@ -279,7 +309,7 @@ export async function searchTrademarks(req: Request, res: Response) {
     const deep = req.query.deep === "1" || req.query.deep === "true";
     const tmx = { enabled: trademarxEnabled(), used: false, cached: false, remainingToday: trademarxRemaining() };
     if (deep && tmx.enabled) {
-      const t = await findTradeMarxMatches(q, classNo);
+      const t = await findTradeMarxMatches(q, classes);
       tmx.used = t.answered;
       tmx.cached = t.answered && t.cached;
       tmx.remainingToday = trademarxRemaining();
@@ -293,7 +323,7 @@ export async function searchTrademarks(req: Request, res: Response) {
         return { ...m, source: "journal+trademarx" as const, image: j.image, journalNo: j.journalNo, journalDate: j.journalDate };
       });
       matches = [...merged, ...byApp.values()]
-        .sort((a, b) => RANK[a.match] - RANK[b.match] || Number(b.sameClass === true) - Number(a.sameClass === true))
+        .sort((a, b) => RANK[a.match] - RANK[b.match] || CLASS_ORDER[a.classMatch ?? "other"] - CLASS_ORDER[b.classMatch ?? "other"])
         .slice(0, MAX_RESULTS);
     }
 
@@ -305,15 +335,30 @@ export async function searchTrademarks(req: Request, res: Response) {
         FROM trademarks`);
     const c: any = cov.rows[0];
     const risk = matches.some((m) => m.risk === "red") ? "red" : matches.length ? "amber" : "green";
+    const latest = c.latest ? new Date(c.latest).toISOString().slice(0, 10) : null;
+    // Audit trail (see trademarkSearchLog). A logging failure must never fail the search.
+    db.insert(trademarkSearchLog)
+      .values({
+        query: q.slice(0, 200),
+        classes: classes.join(","),
+        risk,
+        matchCount: matches.length,
+        registeredMarksChecked: tmx.used,
+        journalDataAsOf: latest,
+      })
+      .catch((e) => console.warn("Trademark audit log failed:", (e as Error).message));
+
     return res.json({
       query: q,
+      classes,
+      checkedAt: new Date().toISOString(),
       risk,
       matches,
       coverage: {
         records: c.records,
         searchable: c.searchable,
         journals: c.journals,
-        latestJournalDate: c.latest ? new Date(c.latest).toISOString().slice(0, 10) : null,
+        latestJournalDate: latest,
         trademarx: tmx,
       },
       disclaimer: tmx.used ? DISCLAIMER + TRADEMARX_NOTE : DISCLAIMER,
