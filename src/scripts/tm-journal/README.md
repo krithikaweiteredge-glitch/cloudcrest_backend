@@ -34,3 +34,25 @@ data only, so as-you-type searches never spend the key's quota.
 - Their terms ask for a visible attribution link on the registered domain. Not added yet.
 - It is a third party's mirror of the IP India register: its status field is often blank and it
   can lag. Treat it as a second opinion, never the only check.
+
+## Well-known marks (red in every class)
+
+IP India publishes a dated consolidated list of well-known marks (about 345 entries). The search checks
+every name against it, ignoring the business class, because a well-known mark is protected in all classes.
+
+1. Download the newest "List of Well-Known Trade Marks" PDF from
+   <https://www.ipindia.gov.in/trade-marks-publications-list-of-well-known-trade-marks>.
+2. `python src/scripts/tm-journal/parse_well_known.py <list.pdf> <as-of YYYY-MM-DD> uploads/trademarks/well_known.jsonl`
+3. `npx tsx src/scripts/tm-journal/tm-load-well-known.ts uploads/trademarks/well_known.jsonl`
+   (replaces the whole list). Add `--sql out.sql` to write the INSERTs instead, for a server without Python.
+
+About 45% of the entries print the mark as a logo picture, so there is no name to read; for those the owner's
+name is stored and a name that shares the owner's distinctive word gets an amber caution, never a red.
+
+## Business activities and NIC codes
+
+The home page asks what the company will mainly do (or its NIC code) and maps it to Nice classes. The
+mapping is the `trademark_activities` table, seeded by `drizzle/0008_well_known_and_activities.sql` and
+edited by an admin in the console (Trade mark classes). A typed NIC code picks the activity whose NIC
+prefix matches longest. Public: `GET /api/trademarks/activities`; admin: `/api/trademarks/admin/activities`.
+

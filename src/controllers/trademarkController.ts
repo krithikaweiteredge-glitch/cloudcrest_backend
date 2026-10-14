@@ -38,7 +38,7 @@ type TmMatch = {
   class: number | null;
   proprietor: string | null;
   status: string;
-  source: "journal" | "trademarx" | "journal+trademarx";
+  source: "journal" | "trademarx" | "journal+trademarx" | "well-known";
   url: string | null;
   journalNo: number | null;
   journalDate: string | null;
@@ -87,9 +87,10 @@ const FUZZY_AT = 0.55;
 const MIN_PARTIAL_LEN = 4;
 
 const DISCLAIMER =
-  "Preliminary screening of trade marks advertised in the IP India Trade Marks Journal issues loaded below. " +
+  "Preliminary screening of trade marks advertised in the IP India Trade Marks Journal issues loaded, and of IP India's " +
+  "published list of well-known marks (some of which the list shows only as logos, so they are matched by owner name). " +
   "It does not cover pending, refused or abandoned applications, marks advertised in other issues, logo-only marks, " +
-  "unregistered marks or well-known marks, and does not guarantee approval by the Registrar of Companies or freedom " +
+  "or unregistered marks, and does not guarantee approval by the Registrar of Companies or freedom " +
   "from third-party trade mark claims.";
 
 const TRADEMARX_NOTE =
@@ -189,6 +190,109 @@ export async function findTrademarkMatches(name: string, classes: number[] = [])
       risk: riskOf(kind, classMatch, "Advertised"),
     };
     });
+}
+
+// ---- Well-known marks -----------------------------------------------------------------------
+// IP India's list of well-known marks (table well_known_marks). A well-known mark is protected in
+// EVERY class, so a name that is, or contains, one is high risk whatever the business does.
+
+type WkRow = { serial: number; markText: string; markNorm: string; markSource: string; proprietor: string | null; determinedBy: string | null; listAsOf: string | null };
+let wkCache: { at: number; rows: WkRow[] } | null = null;
+const WK_TTL_MS = 10 * 60 * 1000;
+
+async function loadWellKnown(): Promise<WkRow[]> {
+  if (wkCache && Date.now() - wkCache.at < WK_TTL_MS) return wkCache.rows;
+  const res = await db.execute(sql`SELECT serial, mark_text, mark_norm, mark_source, proprietor, determined_by, list_as_of FROM well_known_marks`);
+  const rows = res.rows.map((r: any) => ({
+    serial: Number(r.serial),
+    markText: String(r.mark_text),
+    markNorm: String(r.mark_norm),
+    markSource: String(r.mark_source),
+    proprietor: r.proprietor as string | null,
+    determinedBy: r.determined_by as string | null,
+    listAsOf: r.list_as_of ? new Date(r.list_as_of).toISOString().slice(0, 10) : null,
+  }));
+  wkCache = { at: Date.now(), rows };
+  return rows;
+}
+
+// A short word is a poor fingerprint: SUN or MARS inside a name proves little, so below this a
+// well-known mark found inside a name is a caution rather than a red.
+const WK_CONTAINS_RED_LEN = 5;
+
+// Words that appear in company names of every industry. Sharing one with a well-known mark's
+// OWNER proves nothing ("Sun Solar Energy" and "Suzlon Energy"), so they never trigger the owner caution.
+const OWNER_GENERIC = new Set([
+  "energy", "power", "petroleum", "corporation", "laboratories", "laboratorie", "pharma", "pharmaceuticals", "pharmaceutical",
+  "industries", "industry", "international", "finance", "financial", "bank", "motors", "motor", "foods", "food", "steel",
+  "cement", "textiles", "textile", "holdings", "enterprises", "limited", "company", "group", "india", "indian", "global",
+  "services", "solutions", "technologies", "technology", "systems", "products", "chemicals", "electric", "electricals",
+  "automobiles", "airlines", "life", "insurance", "capital", "ventures", "trading", "retail", "healthcare", "health",
+]);
+
+/** Well-known marks the proposed name is, contains or resembles. Never throws. */
+async function findWellKnownMatches(name: string): Promise<TmMatch[]> {
+  let rows: WkRow[];
+  try {
+    rows = await loadWellKnown();
+  } catch {
+    return []; // table not there yet (migration pending): carry on without it
+  }
+  const k = keysForName(name);
+  const words = brandPhrase(name).split(" ").filter(Boolean);
+  const wordSet = new Set(words.map(markNorm));
+  const out: TmMatch[] = [];
+  const seen = new Set<string>();
+
+  for (const r of rows) {
+    const n = r.markNorm;
+    let kind: MatchKind | null = null;
+    let risk: "red" | "amber" = "amber";
+
+    if (r.markSource === "owner") {
+      // The list shows this mark only as a logo, so all we know is who owns it. Sharing the owner's
+      // distinctive word is worth a caution, never a verdict.
+      const ownerWords = r.markText.toLowerCase().split(" ").map(markNorm).filter((w) => w.length >= 5 && !SKIP_WORDS.has(w) && !OWNER_GENERIC.has(w));
+      if (n === k.core || ownerWords.some((w) => wordSet.has(w))) kind = n === k.core ? "exact" : "shares-first-word";
+    } else if (n === k.core) {
+      kind = "exact";
+      risk = "red";
+    } else if (n === k.stem) {
+      kind = "same-brand";
+      risk = "red";
+    } else if (n.length >= 4 && (wordSet.has(n) || (n.length >= 6 && k.core.includes(n)))) {
+      kind = "contains-word";
+      risk = n.length >= WK_CONTAINS_RED_LEN ? "red" : "amber";
+    } else if (n.length >= MIN_FUZZY_LEN && editDistance(n, k.stem) <= 1) {
+      kind = "looks-like";
+    } else if (n.length >= 5 && phoneticKey(n) === k.phonetic && editDistance(n, k.stem) <= 2) {
+      kind = "sounds-like";
+    }
+    if (!kind) continue;
+
+    // The same owner can appear under several serials; one caution per owner is enough.
+    const key = r.markSource === "owner" ? `owner-${n}` : `${r.serial}-${n}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      applicationNo: `WK-${r.serial}`,
+      mark: r.markSource === "owner" ? `${r.markText} (well-known marks)` : r.markText,
+      markKind: "word",
+      readBy: null,
+      class: null,
+      proprietor: r.proprietor,
+      status: r.listAsOf ? `Well-known mark (IP India list, ${r.listAsOf})` : "Well-known mark",
+      source: "well-known",
+      url: null,
+      journalNo: null,
+      journalDate: null,
+      image: null,
+      match: kind,
+      classMatch: null,
+      risk,
+    });
+  }
+  return out;
 }
 
 // Marks that no longer stand in the way of a name (the spec's "ignore" statuses).
@@ -326,6 +430,18 @@ export async function searchTrademarks(req: Request, res: Response) {
         .sort((a, b) => RANK[a.match] - RANK[b.match] || CLASS_ORDER[a.classMatch ?? "other"] - CLASS_ORDER[b.classMatch ?? "other"])
         .slice(0, MAX_RESULTS);
     }
+
+    // Well-known marks are checked on every search (a local table, so free) and are protected in
+    // every class, so they ignore the business class and sort to the top.
+    const wellKnown = await findWellKnownMatches(q);
+    matches = [...wellKnown, ...matches]
+      .sort(
+        (a, b) =>
+          Number(b.risk === "red") - Number(a.risk === "red") ||
+          RANK[a.match] - RANK[b.match] ||
+          CLASS_ORDER[a.classMatch ?? "other"] - CLASS_ORDER[b.classMatch ?? "other"],
+      )
+      .slice(0, MAX_RESULTS);
 
     const cov = await db.execute(sql`
       SELECT count(*)::int AS records,
