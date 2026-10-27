@@ -532,7 +532,7 @@ export async function generateSummaryPdf(req: AuthenticatedRequest, res: Respons
     doc.pipe(res);
 
     // Design Header Title Block
-    doc.fillColor("#1F4E78").fontSize(20).text("CLOUDCREST BUSINESS MANAGEMENT", 50, 50);
+    doc.fillColor("#1F4E78").fontSize(20).text("FOUNDERSKITE", 50, 50);
     doc.fillColor("#718096").fontSize(8).text("Compliance Desk · Guided Company Filing Report", 50, 75);
     doc.fontSize(10).fillColor("#2D3748").text(`Date: ${new Date().toLocaleDateString("en-IN")}`, 400, 50, { align: "right" });
 
@@ -674,7 +674,7 @@ export async function generateSummaryPdf(req: AuthenticatedRequest, res: Respons
     doc.strokeColor("#1F4E78").lineWidth(1.5).moveTo(50, y).lineTo(550, y).stroke();
 
     // Footer Info
-    doc.fontSize(8).fillColor("#A0AEC0").text("Cloudcrest Business Management Private Limited · Compliance & Incorporation Desk", 50, 750, { align: "center" });
+    doc.fontSize(8).fillColor("#A0AEC0").text("FoundersKite · Compliance & Incorporation Desk", 50, 750, { align: "center" });
 
     doc.end();
   } catch (error: any) {
@@ -727,7 +727,7 @@ export async function downloadRequestPdfSummaryById(req: AuthenticatedRequest, r
     pdfDoc.pipe(res);
 
     // Header Title Block
-    pdfDoc.fillColor("#1F4E78").fontSize(20).text("CLOUDCREST BUSINESS MANAGEMENT", 50, 50);
+    pdfDoc.fillColor("#1F4E78").fontSize(20).text("FOUNDERSKITE", 50, 50);
     pdfDoc.fillColor("#718096").fontSize(8).text("Compliance & Filing Desk · Registered Order Summary", 50, 75);
     pdfDoc
       .fontSize(10)
@@ -851,7 +851,7 @@ export async function downloadRequestPdfSummaryById(req: AuthenticatedRequest, r
       });
     }
 
-    pdfDoc.fontSize(8).fillColor("#A0AEC0").text("Cloudcrest Business Management Private Limited · Compliance & Incorporation Desk", 50, 750, { align: "center" });
+    pdfDoc.fontSize(8).fillColor("#A0AEC0").text("FoundersKite · Compliance & Incorporation Desk", 50, 750, { align: "center" });
 
     pdfDoc.end();
   } catch (error: any) {

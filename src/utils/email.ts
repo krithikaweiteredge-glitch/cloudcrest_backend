@@ -18,7 +18,7 @@ export async function sendOtpEmail(email: string, code: string): Promise<boolean
 
   const htmlContent = `
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
-      <h2 style="color: #1F4E78; text-align: center; margin-bottom: 5px;">Cloudcrest Compliance Desk</h2>
+      <h2 style="color: #1F4E78; text-align: center; margin-bottom: 5px;">FoundersKite Compliance Desk</h2>
       <div style="font-size: 11px; color: #718096; text-align: center; text-transform: uppercase; letter-spacing: 2px;">Business Management Private Limited</div>
       <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 20px 0;"/>
       <p>Hello,</p>
@@ -29,7 +29,7 @@ export async function sendOtpEmail(email: string, code: string): Promise<boolean
       <p style="color: #718096; font-size: 14px; line-height: 1.5;">This verification code will expire in 5 minutes. If you did not request this code, you can safely ignore this email.</p>
       <hr style="border: 0; border-top: 1px solid #e2e8f0; margin: 20px 0;"/>
       <p style="font-size: 11px; color: #a0aec0; text-align: center; line-height: 1.4;">
-        Cloudcrest Business Management Private Limited<br/>
+        FoundersKite<br/>
         Compliance Operations Desk · India
       </p>
     </div>
@@ -67,10 +67,10 @@ export async function sendOtpEmail(email: string, code: string): Promise<boolean
     } as any);
 
     await transporter.sendMail({
-      from: `"Cloudcrest Compliance" <${from}>`,
+      from: `"FoundersKite Compliance" <${from}>`,
       to: email,
-      subject: `Your Cloudcrest BM Verification Code: ${code}`,
-      text: `Hello,\n\nYour 6-digit verification code is: ${code}\n\nThis code will expire in 5 minutes.\n\nBest regards,\nCloudcrest Business Management Team`,
+      subject: `Your FoundersKite Verification Code: ${code}`,
+      text: `Hello,\n\nYour 6-digit verification code is: ${code}\n\nThis code will expire in 5 minutes.\n\nBest regards,\nFoundersKite Team`,
       html: htmlContent,
     });
 

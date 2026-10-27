@@ -60,7 +60,7 @@ export async function generateInvoicePdf(req: AuthenticatedRequest, res: Respons
     doc.pipe(res);
 
     // Design Header Title Block
-    doc.fillColor("#1F4E78").fontSize(20).text("CLOUDCREST BUSINESS MANAGEMENT", 50, 50);
+    doc.fillColor("#1F4E78").fontSize(20).text("FOUNDERSKITE", 50, 50);
     doc.fillColor("#718096").fontSize(8).text("Compliance Desk · India Office", 50, 75);
     doc.fontSize(10).fillColor("#2D3748").text(`INVOICE: ${order.orderNo}`, 400, 50, { align: "right" });
     doc.text(`Date: ${new Date(order.createdAt).toLocaleDateString("en-IN")}`, 400, 65, { align: "right" });
@@ -122,7 +122,7 @@ export async function generateInvoicePdf(req: AuthenticatedRequest, res: Respons
     doc.text("3. For assistance, reach out to operations support at support@cloudcrest.com.", 50, 470);
 
     // Footer Info
-    doc.fontSize(8).fillColor("#A0AEC0").text("Cloudcrest Business Management Private Limited · Compliance & Corporate Secretarial Desk", 50, 720, { align: "center" });
+    doc.fontSize(8).fillColor("#A0AEC0").text("FoundersKite · Compliance & Corporate Secretarial Desk", 50, 720, { align: "center" });
 
     // End stream
     doc.end();

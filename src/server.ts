@@ -49,7 +49,7 @@ app.get("/health", (_req, res) => {
 // Root welcome / status endpoint
 app.get("/", (_req, res) => {
   res.status(200).json({
-    message: "Cloudcrest Backend API Server is running",
+    message: "FoundersKite Backend API Server is running",
     health: "/health",
     api: "/api",
   });
