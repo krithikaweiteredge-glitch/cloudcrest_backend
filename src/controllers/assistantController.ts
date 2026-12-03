@@ -33,7 +33,11 @@ const RULES =
   "trade mark classes must match the FACTS exactly; quote them as written. If the FACTS don't cover one of " +
   "these, or a fee is 'Not listed', don't guess: say a FoundersKite CA will confirm it, or point to the service " +
   "page or a support ticket. Never invent a FoundersKite fee, form number, document or class.\n" +
-  "Keep answers short (usually under 150 words) and end with a helpful next step when there is one.";
+  "Be brief. Answer only what was asked — the fee, the list of documents, the eligibility — and nothing " +
+  "more. Give list items as short labels (e.g. '- PAN of the business'); do NOT define or explain each item " +
+  "unless the user asks. No background, no filler, no restating the question. Usually under 70 words.\n" +
+  "Format with Markdown: put each list item on its own line starting with '- ', leave a blank line " +
+  "between paragraphs, and use **bold** for the key term in a point. Do not write a list all on one line.";
 
 const bodySchema = z.object({
   messages: z
@@ -55,20 +59,25 @@ function mask(text: string): { text: string; masked: boolean } {
   return { text: out, masked: out !== text };
 }
 
-/** Small models sometimes loop ("apparatus for ... apparatus for ..."); cut that off. */
+/**
+ * Small models sometimes loop ("apparatus for ... apparatus for ..."); drop repeated
+ * sentences. Line breaks are preserved so the model's markdown (bullet lists, paragraphs)
+ * survives for the chat UI to render — an earlier version flattened everything to one line.
+ */
 function tidy(answer: string): string {
-  let a = answer.trim();
-  const sentences = a.split(/(?<=[.!?\n])\s+/);
-  const seen = new Map<string, number>();
-  const kept: string[] = [];
-  for (const s of sentences) {
-    const key = s.toLowerCase().replace(/\W+/g, " ").trim();
-    const n = (seen.get(key) ?? 0) + 1;
-    seen.set(key, n);
-    if (key && n > 1) continue;
-    kept.push(s);
-  }
-  a = kept.join(" ");
+  const seen = new Set<string>();
+  const outLines = answer.replace(/\r\n/g, "\n").split("\n").map((line) => {
+    // De-dupe within and across lines, sentence by sentence, keeping order and the line's shape.
+    const kept = line.split(/(?<=[.!?])\s+/).filter((s) => {
+      const key = s.toLowerCase().replace(/\W+/g, " ").trim();
+      if (!key) return true; // keep blank lines / bare punctuation that shape the layout
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    return kept.join(" ");
+  });
+  let a = outLines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
   if (a.length > 1800) a = a.slice(0, a.lastIndexOf(" ", 1800)) + " …";
   return a;
 }
@@ -114,7 +123,7 @@ export async function assistantChat(req: AuthenticatedRequest, res: Response) {
         model: env.assistant.model,
         messages: [{ role: "system", content: system }, ...history.map(({ role, content }) => ({ role, content }))],
         temperature: 0.2,
-        max_tokens: 500,
+        max_tokens: 300,
         frequency_penalty: 0.4,
         stream: false,
       }),
