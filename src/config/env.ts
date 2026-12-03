@@ -49,4 +49,13 @@ export const env = {
   // Optional: enables the TradeMarx lookup in the trade mark search. Empty = journal data only.
   trademarxApiKey: (process.env.TRADEMARX_API_KEY || "").trim(),
   dataGovInApiKey: process.env.DATA_GOV_IN_API_KEY || "579b464db66ec23bdd000001a91a7460df0043556c9016c8b7c96dc5",
+  // Optional: the FoundersKite Assistant (chat in the support panel). Any OpenAI-compatible
+  // chat endpoint works: Ollama serves one at http://<host>:11434/v1. Empty base URL = the
+  // assistant is switched off and the chat reports itself unavailable.
+  assistant: {
+    baseUrl: (process.env.ASSISTANT_BASE_URL || "").trim().replace(/\/+$/, ""),
+    model: (process.env.ASSISTANT_MODEL || "founderskite-assistant").trim(),
+    apiKey: (process.env.ASSISTANT_API_KEY || "").trim(),
+    timeoutMs: Number(process.env.ASSISTANT_TIMEOUT_MS) || 90_000,
+  },
 };

@@ -10,6 +10,7 @@ import ticketRoutes from "./ticketRoutes.js";
 import profileRoutes from "./profileRoutes.js";
 import requestRoutes from "./requestRoutes.js";
 import feesRoutes from "./feesRoutes.js";
+import assistantRoutes from "./assistantRoutes.js";
 
 const router = Router();
 
@@ -24,6 +25,7 @@ router.use("/tickets", ticketRoutes);
 router.use("/profiles", profileRoutes);
 router.use("/requests", requestRoutes);
 router.use("/fees", feesRoutes);
+router.use("/assistant", assistantRoutes);
 
 export default router;
 
